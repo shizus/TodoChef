@@ -1,7 +1,0 @@
-# Production dependencies
--r requirements.txt
-
-# Development dependencies (optional)
-pytest>=7.0.0
-black>=23.0.0
-flake8>=6.0.0

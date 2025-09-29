@@ -1,14 +1,22 @@
 @echo off
-REM Todoist Planner Runner Script
-REM This script activates the virtual environment and runs the Todoist planner
+REM Todoist Planner Runner Script (Batch)
+REM This script uses Poetry to run the Todoist planner
 
 cd /d "%~dp0"
 
-REM Activate virtual environment
-call venv\Scripts\activate.bat
+REM Check if Poetry is installed
+poetry --version >nul 2>&1
+if %errorlevel% neq 0 (
+    echo Poetry is not installed. Please install Poetry first:
+    echo https://python-poetry.org/docs/#installation
+    exit /b 1
+)
 
-REM Run the application with all passed arguments
-venv\Scripts\python.exe main.py %*
+REM Install dependencies if needed
+if not exist "poetry.lock" (
+    echo Installing dependencies with Poetry...
+    poetry install
+)
 
-REM Deactivate virtual environment
-deactivate
+REM Run the application using Poetry
+poetry run python main.py %*

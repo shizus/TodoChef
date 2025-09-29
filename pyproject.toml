@@ -1,0 +1,31 @@
+[tool.poetry]
+name = "todoist-planner"
+version = "0.1.0"
+description = "A command-line application to manage and schedule tasks from Todoist using the Pomodoro Technique"
+authors = ["Your Name <email@example.com>"]
+readme = "README.md"
+packages = [{include = "src"}]
+
+[tool.poetry.dependencies]
+python = "^3.12"
+requests = "^2.31.0"
+python-dotenv = "^1.0.0"
+
+[tool.poetry.group.dev.dependencies]
+pytest = "^7.4.0"
+pytest-mock = "^3.11.0"
+pytest-cov = "^4.1.0"
+
+[tool.poetry.scripts]
+todoist-planner = "src.cli:main"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py", "*_test.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "--cov=src --cov-report=html --cov-report=term-missing"
