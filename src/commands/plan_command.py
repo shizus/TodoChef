@@ -147,7 +147,8 @@ def generate_pomodoro_schedule(
                 end_time=work_end,
                 session_type='work',
                 task=primary_task,
-                task_id=primary_task.id
+                task_id=primary_task.id,
+                tasks_in_pomodoro=tasks_in_pomodoro
             )
             sessions.append(work_session)
         
@@ -192,34 +193,30 @@ def display_schedule(schedule: Schedule) -> None:
     print("=" * 80)
     
     work_sessions = 0
-    task_progress = {}  # Track how much time each task has been worked on
-    task_durations = {}  # Store original task durations
     
     for i, session in enumerate(schedule.sessions, 1):
         if session.session_type == 'work':
             work_sessions += 1
             icon = "🍅"
-            if session.task:
-                task_id = session.task.id
+            if hasattr(session, 'tasks_in_pomodoro') and session.tasks_in_pomodoro:
+                # Multiple tasks in this pomodoro
+                task_descriptions = []
+                for task_info in session.tasks_in_pomodoro:
+                    task = task_info['task']
+                    time_spent = task_info['time']
+                    if time_spent >= task.duration:
+                        task_descriptions.append(f"{task.content} ✅")
+                    else:
+                        task_descriptions.append(f"{task.content} ({time_spent}/{task.duration}min)")
+                task_info = f" - {' → '.join(task_descriptions)}"
+            elif session.task:
+                # Single task (fallback for existing sessions)
                 task_content = session.task.content
                 task_duration = session.task.duration
-                
-                # Store original duration
-                if task_id not in task_durations:
-                    task_durations[task_id] = task_duration
-                
-                # Track progress
-                if task_id not in task_progress:
-                    task_progress[task_id] = 0
-                task_progress[task_id] += 25  # Each pomodoro is 25 minutes
-                
-                # Show progress indicator
-                if task_progress[task_id] >= task_duration:
-                    progress_indicator = "✅"
+                if task_duration <= 25:
+                    task_info = f" - {task_content} ✅"
                 else:
-                    progress_indicator = f"({task_progress[task_id]}/{task_duration}min)"
-                
-                task_info = f" - {task_content} {progress_indicator}"
+                    task_info = f" - {task_content} (25/{task_duration}min)"
             else:
                 task_info = ""
         elif session.session_type == 'short_rest':
@@ -244,11 +241,16 @@ def display_schedule(schedule: Schedule) -> None:
         )
         print(f"   • Total time: {total_time}")
         
-        # Show task completion status
+        # Count completed tasks from the schedule
         completed_tasks = 0
-        for task_id, progress in task_progress.items():
-            if task_id in task_durations and progress >= task_durations[task_id]:
-                completed_tasks += 1
+        for session in schedule.sessions:
+            if session.session_type == 'work':
+                if hasattr(session, 'tasks_in_pomodoro') and session.tasks_in_pomodoro:
+                    for task_info in session.tasks_in_pomodoro:
+                        if task_info['time'] >= task_info['task'].duration:
+                            completed_tasks += 1
+                elif session.task and session.task.duration <= 25:
+                    completed_tasks += 1
         
         if completed_tasks > 0:
             print(f"   • Tasks that will be completed: {completed_tasks}")

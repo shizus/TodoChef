@@ -53,16 +53,29 @@ class PomodoroSession:
     session_type: str  # 'work', 'short_rest', 'long_rest'
     task: Optional[Task] = None
     task_id: Optional[str] = None
+    tasks_in_pomodoro: Optional[List[Dict[str, Any]]] = None  # List of {'task': Task, 'time': int}
     
     def to_dict(self) -> Dict[str, Any]:
         """Convert PomodoroSession to dictionary."""
-        return {
+        result = {
             'start_time': self.start_time.strftime('%H:%M'),
             'end_time': self.end_time.strftime('%H:%M'),
             'session_type': self.session_type,
             'task_id': self.task_id,
             'task_content': self.task.content if self.task else None
         }
+        
+        if self.tasks_in_pomodoro:
+            result['tasks_in_pomodoro'] = [
+                {
+                    'task_id': task_info['task'].id,
+                    'task_content': task_info['task'].content,
+                    'time_allocated': task_info['time']
+                }
+                for task_info in self.tasks_in_pomodoro
+            ]
+        
+        return result
 
 @dataclass
 class Schedule:
