@@ -1,0 +1,23 @@
+{
+  "name": "todoist-planner",
+  "version": "1.0.0",
+  "description": "A command-line application to manage and schedule tasks from Todoist using the Pomodoro Technique",
+  "main": "main.py",
+  "scripts": {
+    "start": "python main.py",
+    "install": "pip install -r requirements.txt"
+  },
+  "keywords": [
+    "todoist",
+    "pomodoro",
+    "productivity",
+    "task-management",
+    "cli"
+  ],
+  "author": "Your Name",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yourusername/todoist-planner.git"
+  }
+}
