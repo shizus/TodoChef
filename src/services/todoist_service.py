@@ -43,38 +43,23 @@ class TodoistService:
     
     def get_todays_and_overdue_tasks(self) -> List[Dict[str, Any]]:
         """Get tasks that are due today or overdue, filtered by assignment (assigned to me or unassigned)."""
-        all_tasks = self.get_tasks()
-        today = date.today()
-        current_user_id = self.get_current_user_id()
-        
-        filtered_tasks = []
-        for task in all_tasks:
-            # Filter by assignment: include if assigned to me or unassigned
-            assignee_id = task.get('assignee_id')
-            if assignee_id is not None and assignee_id != current_user_id:
-                # Task is assigned to someone else, skip it
-                continue
+        try:
+            # Use Todoist's native filtering instead of manual filtering
+            filter_string = "(today | overdue) & (assigned to: me | unassigned)"
             
-            # Filter by due date
-            if task.get('due'):
-                due_date_str = task['due'].get('date')
-                if due_date_str:
-                    try:
-                        # Parse date (could be YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)
-                        if 'T' in due_date_str:
-                            due_date = datetime.fromisoformat(due_date_str.replace('Z', '')).date()
-                        else:
-                            due_date = datetime.strptime(due_date_str, '%Y-%m-%d').date()
-                        
-                        # Include if due today or overdue
-                        if due_date <= today:
-                            filtered_tasks.append(task)
-                    except ValueError:
-                        # If we can't parse the date, skip this task
-                        continue
-        
-        # Sort tasks according to configuration
-        return sort_tasks_by_config(filtered_tasks)
+            response = requests.get(
+                f"{self.base_url}/tasks",
+                headers=self.headers,
+                params={'filter': filter_string}
+            )
+            response.raise_for_status()
+            tasks = response.json()
+            
+            # Sort tasks according to configuration
+            return sort_tasks_by_config(tasks)
+            
+        except requests.RequestException as e:
+            raise TodoistAPIError(f"Failed to fetch filtered tasks from Todoist: {e}")
     
     def get_projects(self) -> List[Dict[str, Any]]:
         """Fetch all projects from Todoist."""
@@ -89,7 +74,7 @@ class TodoistService:
             raise TodoistAPIError(f"Failed to fetch projects from Todoist: {e}")
     
     def get_current_user_id(self) -> Optional[str]:
-        """Get the current user's ID using config.json cache or by creating a temporary task."""
+        """Get the current user's ID using config.json cache or by querying tasks added by me."""
         if self._current_user_id is None:
             # First, try to load from config.json
             config = load_config()
@@ -99,63 +84,28 @@ class TodoistService:
                 self._current_user_id = cached_user_id
                 return self._current_user_id
             
-            # If not in config, determine user ID by creating a temporary task
+            # If not in config, get user ID from any task added by me
             try:
-                # Find the inbox project
-                projects = self.get_projects()
-                inbox_project = next((p for p in projects if p.get('is_inbox_project', False)), None)
+                response = requests.get(
+                    f"{self.base_url}/tasks",
+                    headers=self.headers,
+                    params={'filter': 'added by: me', 'limit': 1}
+                )
+                response.raise_for_status()
+                tasks = response.json()
                 
-                if not inbox_project:
-                    # Fallback: use the first project or None
-                    inbox_project = projects[0] if projects else None
-                
-                if inbox_project:
-                    # Create a temporary task to get the creator_id
-                    temp_task_data = {
-                        'content': 'TEMP_TASK_FOR_USER_ID_DETECTION',
-                        'project_id': inbox_project['id']
-                    }
-                    
-                    print("Detecting user ID by creating temporary task...")
-                    response = requests.post(
-                        f"{self.base_url}/tasks",
-                        json=temp_task_data,
-                        headers=self.headers
-                    )
-                    response.raise_for_status()
-                    temp_task = response.json()
-                    
-                    # Extract the user ID from creator_id
-                    user_id = temp_task.get('creator_id')
-                    
-                    # Delete the temporary task immediately
-                    if temp_task.get('id'):
-                        try:
-                            delete_response = requests.delete(
-                                f"{self.base_url}/tasks/{temp_task['id']}",
-                                headers=self.headers
-                            )
-                            delete_response.raise_for_status()
-                            print("Temporary task cleaned up successfully.")
-                        except requests.RequestException:
-                            print(f"Warning: Could not delete temporary task {temp_task['id']}. You may need to delete it manually.")
-                    
+                if tasks and len(tasks) > 0:
+                    user_id = tasks[0].get('creator_id')
                     if user_id:
                         # Save the user ID to config.json for future use
                         config['user_id'] = user_id
                         save_config(config)
                         self._current_user_id = user_id
+                        print(f"User ID detected and cached: {user_id}")
                         return self._current_user_id
                 
-                # Fallback: try to get from existing tasks
-                tasks = self.get_tasks()
-                if tasks:
-                    user_id = tasks[0].get('creator_id')
-                    if user_id:
-                        config['user_id'] = user_id
-                        save_config(config)
-                        self._current_user_id = user_id
-                        return self._current_user_id
+                print("Warning: No tasks found to determine user ID")
+                return None
                 
             except Exception as e:
                 print(f"Warning: Could not determine user ID: {e}")

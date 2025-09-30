@@ -19,6 +19,29 @@ class MockTodoistClient:
     def get_all_tasks(self):
         return self.tasks
     
+    def get_filtered_tasks(self, filter_string):
+        """Mock filtered tasks - for testing, return filtered tasks based on simple logic."""
+        if filter_string == 'added by: me':
+            # Return tasks with creator_id = test_user_123
+            return [task for task in self.tasks if task.get('creator_id') == 'test_user_123']
+        elif 'today' in filter_string or 'overdue' in filter_string:
+            # For testing, return all tasks that have due dates
+            today = date.today()
+            yesterday = date(today.year, today.month, today.day - 1)
+            filtered = []
+            for task in self.tasks:
+                if task.get('due'):
+                    due_date_str = task['due'].get('date')
+                    if due_date_str:
+                        try:
+                            due_date = date.fromisoformat(due_date_str)
+                            if due_date <= today:  # today or overdue
+                                filtered.append(task)
+                        except ValueError:
+                            continue
+            return filtered
+        return self.tasks
+    
     def get_projects(self):
         return self.projects
     
@@ -69,8 +92,17 @@ class TestTodoistService:
         assert len(client.added_tasks) == 0
     
     def test_get_current_user_id_from_api(self):
-        """Test detecting user ID via API."""
+        """Test detecting user ID via API using filtered tasks."""
         client = MockTodoistClient()
+        # Add a task that would be returned by 'added by: me' filter
+        client.tasks = [
+            {
+                'id': 'task1',
+                'content': 'Test task',
+                'creator_id': 'test_user_123'
+            }
+        ]
+        
         service = TodoistService(client)
         
         # Mock config manager without cached user ID
@@ -80,48 +112,44 @@ class TestTodoistService:
         user_id = service.get_current_user_id(config_manager)
         
         assert user_id == 'test_user_123'
-        # Should have created and deleted temp task
-        assert len(client.added_tasks) == 1
-        assert len(client.deleted_tasks) == 1
+        # Should NOT have created/deleted temp tasks (new method)
+        assert len(client.added_tasks) == 0
+        assert len(client.deleted_tasks) == 0
         # Should have updated config
         config_manager.update_user_id.assert_called_once_with('test_user_123')
     
     def test_get_todays_and_overdue_tasks(self):
-        """Test filtering tasks by due date and assignment."""
+        """Test filtering tasks using native Todoist filters."""
         client = MockTodoistClient()
         today = date.today()
         yesterday = date(today.year, today.month, today.day - 1)
         tomorrow = date(today.year, today.month, today.day + 1)
         
+        # Since we're using native Todoist filtering, the mock should only return 
+        # tasks that Todoist would return (already filtered by assignment)
         client.tasks = [
             {
                 'id': 'task1',
                 'content': 'Due today',
                 'due': {'date': today.strftime('%Y-%m-%d')},
-                'assignee_id': None,
+                'assignee_id': None,  # Unassigned (should be included)
                 'project_id': 'proj1'
             },
             {
-                'id': 'task2', 
+                'id': 'task2',
                 'content': 'Overdue',
                 'due': {'date': yesterday.strftime('%Y-%m-%d')},
-                'assignee_id': 'test_user_123',
+                'assignee_id': 'test_user_123',  # Assigned to me (should be included)
                 'project_id': 'proj1'
             },
             {
                 'id': 'task3',
                 'content': 'Future task',
                 'due': {'date': tomorrow.strftime('%Y-%m-%d')},
-                'assignee_id': None,
-                'project_id': 'proj1'
-            },
-            {
-                'id': 'task4',
-                'content': 'Assigned to someone else',
-                'due': {'date': today.strftime('%Y-%m-%d')},
-                'assignee_id': 'other_user',
+                'assignee_id': None,  # Future task (should be excluded by date filter)
                 'project_id': 'proj1'
             }
+            # Note: Not including task assigned to someone else as Todoist filter would exclude it
         ]
         
         client.projects = [{'id': 'proj1', 'name': 'Test Project'}]
@@ -134,26 +162,26 @@ class TestTodoistService:
         
         tasks = service.get_todays_and_overdue_tasks(config_manager, 'test_user_123')
         
-        # Should return only task1 (unassigned, due today) and task2 (assigned to user, overdue)
+        # Should return task1 (due today) and task2 (overdue), but not task3 (future)
         assert len(tasks) == 2
         task_ids = [task['id'] for task in tasks]
         assert 'task1' in task_ids
         assert 'task2' in task_ids
-        assert 'task3' not in task_ids  # Future task
-        assert 'task4' not in task_ids  # Assigned to someone else
+        assert 'task3' not in task_ids  # Future task filtered out
         
-        # Should have project names added
+        # Should have project names and duration added
         for task in tasks:
             assert task['project_name'] == 'Test Project'
             assert task['duration'] == 15  # Default duration
-
-
+            assert 'due_date' in task  # Should have due_date field
 class TestTodoistAPIClient:
     """Test TodoistAPIClient class."""
     
     def test_init_without_token(self, monkeypatch):
         """Test initialization without API token."""
+        # Mock both environment variable and load_dotenv
         monkeypatch.delenv("TODOIST_API_TOKEN", raising=False)
+        monkeypatch.setattr("src.core.todoist_service.load_dotenv", lambda: None)
         
         with pytest.raises(TodoistAPIError, match="Todoist API token not found"):
             TodoistAPIClient()

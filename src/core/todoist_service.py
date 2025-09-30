@@ -3,7 +3,7 @@
 import os
 import requests
 from typing import List, Dict, Any, Optional, Protocol
-from datetime import datetime, date
+from dotenv import load_dotenv
 
 
 class TodoistAPIError(Exception):
@@ -16,6 +16,10 @@ class TodoistClientProtocol(Protocol):
     
     def get_all_tasks(self) -> List[Dict[str, Any]]:
         """Get all tasks from Todoist."""
+        ...
+    
+    def get_filtered_tasks(self, filter_string: str) -> List[Dict[str, Any]]:
+        """Get tasks using Todoist's native filtering."""
         ...
     
     def get_projects(self) -> List[Dict[str, Any]]:
@@ -35,6 +39,8 @@ class TodoistAPIClient:
     """Real Todoist API client implementation."""
     
     def __init__(self, api_token: Optional[str] = None):
+        # Load environment variables from .env file
+        load_dotenv()
         self.api_token = api_token or os.getenv('TODOIST_API_TOKEN')
         if not self.api_token:
             raise TodoistAPIError("Todoist API token not found. Please set TODOIST_API_TOKEN environment variable.")
@@ -54,6 +60,19 @@ class TodoistAPIClient:
             return response.json()
         except requests.RequestException as e:
             raise TodoistAPIError(f"Failed to fetch tasks: {e}")
+    
+    def get_filtered_tasks(self, filter_string: str) -> List[Dict[str, Any]]:
+        """Get tasks using Todoist's native filtering."""
+        try:
+            response = requests.get(
+                f"{self.base_url}/tasks",
+                headers=self.headers,
+                params={'filter': filter_string}
+            )
+            response.raise_for_status()
+            return response.json()
+        except requests.RequestException as e:
+            raise TodoistAPIError(f"Failed to fetch filtered tasks: {e}")
     
     def get_projects(self) -> List[Dict[str, Any]]:
         """Get all projects from Todoist API with caching."""
@@ -115,59 +134,44 @@ class TodoistService:
         if config_manager.config.user_id:
             return config_manager.config.user_id
         
-        # Detect user ID by creating and deleting a temporary task
+        # Detect user ID using 'added by: me' filter
         try:
-            temp_task = self.client.add_task("__temp_task_for_user_detection__")
-            user_id = temp_task.get('creator_id')
+            tasks = self.client.get_filtered_tasks('added by: me')
             
-            if user_id:
-                # Clean up the temporary task
-                self.client.delete_task(temp_task['id'])
-                # Save user ID to config
-                config_manager.update_user_id(user_id)
-                return user_id
-            else:
-                raise TodoistAPIError("Could not determine user ID from API response")
+            if tasks and len(tasks) > 0:
+                user_id = tasks[0].get('creator_id')
+                if user_id:
+                    # Save user ID to config
+                    config_manager.update_user_id(user_id)
+                    return user_id
+            
+            raise TodoistAPIError("No tasks found to determine user ID")
                 
         except Exception as e:
             raise TodoistAPIError(f"Failed to detect user ID: {e}")
     
     def get_todays_and_overdue_tasks(self, config_manager, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
-        """Get tasks due today or overdue, filtered by assignment."""
-        if user_id is None:
-            user_id = self.get_current_user_id(config_manager)
-        
-        all_tasks = self.client.get_all_tasks()
-        today = date.today()
-        
-        filtered_tasks = []
-        for task in all_tasks:
-            # Filter by assignment: include if assigned to me or unassigned
-            assignee_id = task.get('assignee_id')
-            if assignee_id is not None and assignee_id != user_id:
-                continue
+        """Get tasks due today or overdue, using Todoist's native filtering."""
+        try:
+            # Use Todoist's native filtering for efficiency
+            # Include tasks assigned to me OR unassigned
+            filter_string = "(today | overdue) & (assigned to: me | !assigned)"
+            tasks = self.client.get_filtered_tasks(filter_string)
             
-            # Filter by due date
-            if task.get('due'):
-                due_date_str = task['due'].get('date')
-                if due_date_str:
-                    try:
-                        # Parse date (could be YYYY-MM-DD or YYYY-MM-DDTHH:MM:SS)
-                        if 'T' in due_date_str:
-                            due_date = datetime.fromisoformat(due_date_str.replace('Z', '')).date()
-                        else:
-                            due_date = datetime.strptime(due_date_str, '%Y-%m-%d').date()
-                        
-                        # Include if due today or overdue
-                        if due_date <= today:
-                            # Add project name to task data
-                            task_with_project = task.copy()
-                            task_with_project['project_name'] = self.get_project_name(task.get('project_id', ''))
-                            task_with_project['due_date'] = due_date_str
-                            task_with_project['duration'] = 15  # Default duration
-                            filtered_tasks.append(task_with_project)
-                    except (ValueError, AttributeError):
-                        # Skip tasks with invalid dates
-                        continue
-        
-        return config_manager.sort_tasks_by_config(filtered_tasks)
+            # Enhance tasks with project names and default duration
+            enhanced_tasks = []
+            for task in tasks:
+                task_with_project = task.copy()
+                task_with_project['project_name'] = self.get_project_name(task.get('project_id', ''))
+                
+                # Add due_date for compatibility
+                if task.get('due') and task['due'].get('date'):
+                    task_with_project['due_date'] = task['due']['date']
+                
+                task_with_project['duration'] = 15  # Default duration
+                enhanced_tasks.append(task_with_project)
+            
+            return config_manager.sort_tasks_by_config(enhanced_tasks)
+            
+        except Exception as e:
+            raise TodoistAPIError(f"Failed to fetch today's and overdue tasks: {e}")
