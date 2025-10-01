@@ -6,7 +6,7 @@ from datetime import time
 
 @dataclass
 class Task:
-    """Represents a Todoist task."""
+    """Represents a Todoist task (v2 schema)."""
     id: str
     content: str
     description: str
@@ -15,24 +15,43 @@ class Task:
     due_date: str
     priority: int
     labels: List[str]
-    duration: int = 15  # Default duration in minutes
+    duration: Optional[Dict[str, Any]] = None  # {"amount": 15, "unit": "minute"}
+    created_at: Optional[str] = None  # ISO 8601 format
+    modified_at: Optional[str] = None  # ISO 8601 format
+    is_completed: bool = False
+    
+    def __post_init__(self):
+        """Initialize default values after object creation."""
+        if self.duration is None:
+            self.duration = {"amount": 15, "unit": "minute"}
     
     @classmethod
     def from_dict(cls, task_data: Dict[str, Any], project_name: str = "Unknown") -> 'Task':
-        """Create Task instance from Todoist API response."""
+        """Create Task instance from Todoist API response or local storage."""
+        # Handle duration - could be int (legacy) or dict (v2)
+        duration = task_data.get('duration', 15)
+        if isinstance(duration, int):
+            duration_dict = {"amount": duration, "unit": "minute"}
+        else:
+            duration_dict = duration
+        
         return cls(
             id=task_data['id'],
             content=task_data['content'],
             description=task_data.get('description', ''),
             project_id=task_data.get('project_id', ''),
             project_name=project_name,
-            due_date=task_data.get('due', {}).get('date', ''),
+            due_date=task_data.get('due_date') or task_data.get('due', {}).get('date', ''),
             priority=task_data.get('priority', 1),
-            labels=task_data.get('labels', [])
+            labels=task_data.get('labels', []),
+            duration=duration_dict,
+            created_at=task_data.get('created_at'),
+            modified_at=task_data.get('modified_at'),
+            is_completed=task_data.get('is_completed', False)
         )
     
     def to_dict(self) -> Dict[str, Any]:
-        """Convert Task to dictionary."""
+        """Convert Task to dictionary (v2 schema)."""
         return {
             'id': self.id,
             'content': self.content,
@@ -42,8 +61,17 @@ class Task:
             'due_date': self.due_date,
             'priority': self.priority,
             'labels': self.labels,
-            'duration': self.duration
+            'duration': self.duration,
+            'created_at': self.created_at,
+            'modified_at': self.modified_at,
+            'is_completed': self.is_completed
         }
+    
+    def get_duration_minutes(self) -> int:
+        """Get duration in minutes for backward compatibility."""
+        if isinstance(self.duration, dict):
+            return self.duration.get('amount', 15)
+        return 15
 
 @dataclass
 class PomodoroSession:

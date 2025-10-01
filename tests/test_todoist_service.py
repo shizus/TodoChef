@@ -26,8 +26,9 @@ class MockTodoistClient:
             return [task for task in self.tasks if task.get('creator_id') == 'test_user_123']
         elif 'today' in filter_string or 'overdue' in filter_string:
             # For testing, return all tasks that have due dates
+            from datetime import timedelta
             today = date.today()
-            yesterday = date(today.year, today.month, today.day - 1)
+            yesterday = today - timedelta(days=1)
             filtered = []
             for task in self.tasks:
                 if task.get('due'):
@@ -57,6 +58,15 @@ class MockTodoistClient:
     def delete_task(self, task_id):
         self.deleted_tasks.append(task_id)
         return True
+    
+    def complete_task(self, task_id):
+        """Mock complete task - for testing purposes."""
+        # Find the task and mark it as completed
+        for task in self.tasks:
+            if task.get('id') == task_id:
+                task['is_completed'] = True
+                return True
+        return False
 
 
 class TestTodoistService:
@@ -120,10 +130,11 @@ class TestTodoistService:
     
     def test_get_todays_and_overdue_tasks(self):
         """Test filtering tasks using native Todoist filters."""
+        from datetime import timedelta
         client = MockTodoistClient()
         today = date.today()
-        yesterday = date(today.year, today.month, today.day - 1)
-        tomorrow = date(today.year, today.month, today.day + 1)
+        yesterday = today - timedelta(days=1)
+        tomorrow = today + timedelta(days=1)
         
         # Since we're using native Todoist filtering, the mock should only return 
         # tasks that Todoist would return (already filtered by assignment)

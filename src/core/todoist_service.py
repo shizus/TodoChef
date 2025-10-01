@@ -33,6 +33,10 @@ class TodoistClientProtocol(Protocol):
     def delete_task(self, task_id: str) -> bool:
         """Delete a task from Todoist."""
         ...
+    
+    def complete_task(self, task_id: str) -> bool:
+        """Mark a task as complete in Todoist."""
+        ...
 
 
 class TodoistAPIClient:
